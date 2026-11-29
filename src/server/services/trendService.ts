@@ -37,15 +37,8 @@ class TrendService {
     request: GetSpendingTrendsRequest,
     householdId: HouseholdId,
   ): Promise<SpendingTrend> {
-    const { startDate, endDate } = this.getDateRange(request);
-    const periodQuery: PeriodQuery = {
-      startDate,
-      endDate,
-      householdId,
-      transactionType: request.transactionType,
-      categoryId: request.categoryId,
-      categoryIds: request.categoryIds,
-    };
+    const periodQuery = this.buildPeriodQuery(request, householdId);
+    const { startDate, endDate } = periodQuery;
 
     const [currentPeriodData, previousPeriodData] = await Promise.all([
       this.fetchTransactionsForPeriod(periodQuery),
@@ -72,15 +65,8 @@ class TrendService {
     request: GetSpendingTrendsRequest,
     householdId: HouseholdId,
   ): Promise<CategorySpendingTrend[]> {
-    const { startDate, endDate } = this.getDateRange(request);
-    const periodQuery: PeriodQuery = {
-      startDate,
-      endDate,
-      householdId,
-      transactionType: request.transactionType,
-      categoryId: request.categoryId,
-      categoryIds: request.categoryIds,
-    };
+    const periodQuery = this.buildPeriodQuery(request, householdId);
+    const { startDate, endDate } = periodQuery;
 
     const [currentPeriodData, previousPeriodData, topLevelCategories, categoryParentMap] =
       await Promise.all([
@@ -194,10 +180,20 @@ class TrendService {
     );
   }
 
-  private getDateRange(request: GetSpendingTrendsRequest) {
+  private buildPeriodQuery(
+    request: GetSpendingTrendsRequest,
+    householdId: HouseholdId,
+  ): PeriodQuery {
     const endDate = request.endDate || new Date();
     const startDate = request.startDate || subMonths(endDate, 6);
-    return { startDate, endDate };
+    return {
+      startDate,
+      endDate,
+      householdId,
+      transactionType: request.transactionType,
+      categoryId: request.categoryId,
+      categoryIds: request.categoryIds,
+    };
   }
 
   private async fetchTransactionsForPeriod({

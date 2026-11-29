@@ -169,15 +169,13 @@ describe('period fetching', () => {
 });
 
 describe('getSpendingTrends', () => {
-  const runSpending = () => trendService.getSpendingTrends(request, HOUSEHOLD_ID);
-
   it('totals the current period and compares it with the previous one', async () => {
     periods(
       [tx({ value: 120 }), tx({ id: 't2', value: 30, date: new Date('2026-03-20T00:00:00Z') })],
       [tx({ id: 'p1', value: 100 })],
     );
 
-    const trend = await runSpending();
+    const trend = await trendService.getSpendingTrends(request, HOUSEHOLD_ID);
 
     expect(trend).toMatchObject({
       period: 'monthly',
@@ -234,15 +232,15 @@ describe.each([
   });
 
   it('defaults to the six months up to now', async () => {
+    const now = new Date('2026-06-15T12:00:00Z');
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+    vi.setSystemTime(now);
     try {
       await getTrends({ period: 'monthly' }, HOUSEHOLD_ID);
     } finally {
       vi.useRealTimers();
     }
 
-    const now = new Date('2026-06-15T12:00:00Z');
     expect(queries()[0]).toMatchObject({ startDate: subMonths(now, 6), endDate: now });
   });
 });

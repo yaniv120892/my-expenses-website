@@ -25,6 +25,13 @@ type PeriodQuery = {
   categoryIds?: string[];
 };
 
+type ComparisonPeriods = {
+  startDate: Date;
+  endDate: Date;
+  currentPeriodData: Transaction[];
+  previousPeriodData: Transaction[];
+};
+
 type CategoryTrendData = {
   points: CategoryTrendPoint[];
   totalAmount: number;
@@ -37,13 +44,8 @@ class TrendService {
     request: GetSpendingTrendsRequest,
     householdId: HouseholdId,
   ): Promise<SpendingTrend> {
-    const periodQuery = this.buildPeriodQuery(request, householdId);
-    const { startDate, endDate } = periodQuery;
-
-    const [currentPeriodData, previousPeriodData] = await Promise.all([
-      this.fetchTransactionsForPeriod(periodQuery),
-      this.fetchPreviousPeriodData(periodQuery),
-    ]);
+    const { startDate, endDate, currentPeriodData, previousPeriodData } =
+      await this.fetchComparisonPeriods(request, householdId);
 
     const points = this.groupTransactionsByPeriod(currentPeriodData, request.period);
     const totalAmount = points.reduce((sum, point) => sum + point.amount, 0);
@@ -65,16 +67,12 @@ class TrendService {
     request: GetSpendingTrendsRequest,
     householdId: HouseholdId,
   ): Promise<CategorySpendingTrend[]> {
-    const periodQuery = this.buildPeriodQuery(request, householdId);
-    const { startDate, endDate } = periodQuery;
-
-    const [currentPeriodData, previousPeriodData, topLevelCategories, categoryParentMap] =
-      await Promise.all([
-        this.fetchTransactionsForPeriod(periodQuery),
-        this.fetchPreviousPeriodData(periodQuery),
-        categoryRepository.getTopLevelCategories(),
-        buildCategoryParentMap(),
-      ]);
+    const [comparisonPeriods, topLevelCategories, categoryParentMap] = await Promise.all([
+      this.fetchComparisonPeriods(request, householdId),
+      categoryRepository.getTopLevelCategories(),
+      buildCategoryParentMap(),
+    ]);
+    const { startDate, endDate, currentPeriodData, previousPeriodData } = comparisonPeriods;
 
     const categoryTrends = this.seedCategoryTrends(topLevelCategories);
     this.accumulateCategoryTotals(categoryTrends, currentPeriodData, categoryParentMap);
@@ -178,6 +176,23 @@ class TrendService {
       previousTotalAmount,
       categoryId,
     );
+  }
+
+  private async fetchComparisonPeriods(
+    request: GetSpendingTrendsRequest,
+    householdId: HouseholdId,
+  ): Promise<ComparisonPeriods> {
+    const periodQuery = this.buildPeriodQuery(request, householdId);
+    const [currentPeriodData, previousPeriodData] = await Promise.all([
+      this.fetchTransactionsForPeriod(periodQuery),
+      this.fetchPreviousPeriodData(periodQuery),
+    ]);
+    return {
+      startDate: periodQuery.startDate,
+      endDate: periodQuery.endDate,
+      currentPeriodData,
+      previousPeriodData,
+    };
   }
 
   private buildPeriodQuery(

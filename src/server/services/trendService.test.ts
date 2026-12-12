@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { subDays, subMonths } from 'date-fns';
 
 const { txRepo, categoryRepo, buildCategoryParentMap } = vi.hoisted(() => ({
   txRepo: { getTransactions: vi.fn() },
@@ -164,5 +165,82 @@ describe('period fetching', () => {
       ([, query]) => query.startDate.getTime() === request.startDate.getTime(),
     );
     expect(currentPeriodQueries.map(([, query]) => query.page)).toEqual([1, 2]);
+  });
+});
+
+describe('getSpendingTrends', () => {
+  it('totals the current period and compares it with the previous one', async () => {
+    periods(
+      [tx({ value: 120 }), tx({ id: 't2', value: 30, date: new Date('2026-03-20T00:00:00Z') })],
+      [tx({ id: 'p1', value: 100 })],
+    );
+
+    const trend = await trendService.getSpendingTrends(request, HOUSEHOLD_ID);
+
+    expect(trend).toMatchObject({
+      period: 'monthly',
+      startDate: request.startDate.toISOString(),
+      endDate: request.endDate.toISOString(),
+      totalAmount: 150,
+    });
+    expect(trend.points).toEqual([expect.objectContaining({ amount: 150, count: 2 })]);
+    expect(trend.percentageChange).toBeCloseTo(50, 5);
+  });
+});
+
+describe.each([
+  ['getSpendingTrends', trendService.getSpendingTrends.bind(trendService)],
+  ['getCategorySpendingTrends', trendService.getCategorySpendingTrends.bind(trendService)],
+])('%s period query', (_name, getTrends) => {
+  const queries = () => txRepo.getTransactions.mock.calls.map(([, query]) => query);
+
+  it('forwards the request filters to both periods, approved rows only', async () => {
+    await getTrends(
+      {
+        ...request,
+        transactionType: 'INCOME',
+        categoryId: 'top-food',
+        categoryIds: ['top-food', 'child-food'],
+      },
+      HOUSEHOLD_ID,
+    );
+
+    expect(queries()).toHaveLength(2);
+    for (const query of queries()) {
+      expect(query).toMatchObject({
+        status: 'APPROVED',
+        transactionType: 'INCOME',
+        categoryId: 'top-food',
+        categoryIds: ['top-food', 'child-food'],
+      });
+    }
+  });
+
+  it('reads expenses when no transaction type is requested', async () => {
+    await getTrends(request, HOUSEHOLD_ID);
+
+    expect(queries().map((query) => query.transactionType)).toEqual(['EXPENSE', 'EXPENSE']);
+  });
+
+  it('compares with the equally long period that ends the day before', async () => {
+    await getTrends(request, HOUSEHOLD_ID);
+
+    const [current, previous] = queries();
+    expect(current).toMatchObject({ startDate: request.startDate, endDate: request.endDate });
+    expect(previous?.startDate).toEqual(new Date('2026-01-30T00:00:00Z'));
+    expect(previous?.endDate).toEqual(subDays(request.startDate, 1));
+  });
+
+  it('defaults to the six months up to now', async () => {
+    const now = new Date('2026-06-15T12:00:00Z');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    try {
+      await getTrends({ period: 'monthly' }, HOUSEHOLD_ID);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(queries()[0]).toMatchObject({ startDate: subMonths(now, 6), endDate: now });
   });
 });
